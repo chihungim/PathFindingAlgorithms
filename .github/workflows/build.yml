@@ -6,6 +6,11 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version to publish from this branch, e.g. v1.0.0 (leave empty to only build)'
+        required: false
+        default: ''
 
 jobs:
   build:
@@ -28,14 +33,17 @@ jobs:
           name: PathFindingAlgorithms
           path: publish/
 
-  # Pushing a tag like v1.0.0 publishes self-contained single-file exes (no .NET install needed)
-  # and attaches them to a GitHub release for that tag.
+  # Publishes self-contained single-file exes (no .NET install needed) to a GitHub release when
+  # - a tag like v1.0.0 is pushed (or created from the Releases page), or
+  # - "Run workflow" is clicked on the Actions page with a version filled in.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
     needs: build
     runs-on: windows-latest
     permissions:
       contents: write
+    env:
+      TAG: ${{ inputs.version != '' && inputs.version || github.ref_name }}
     steps:
       - uses: actions/checkout@v5
 
@@ -46,7 +54,7 @@ jobs:
       - name: Publish single-file exes
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart('v')
+          $version = "${{ env.TAG }}".TrimStart('v')
           New-Item -ItemType Directory -Force dist | Out-Null
           foreach ($rid in 'win-x64', 'win-x86', 'win-arm64') {
             dotnet publish PathFindingAlgorithms.csproj -c Release -r $rid --self-contained true `
@@ -56,14 +64,18 @@ jobs:
             Copy-Item "out/$rid/PathFindingAlgorithms.exe" "dist/PathFindingAlgorithms-$rid.exe"
           }
 
-      - name: Create release
+      - name: Create or update release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = Get-ChildItem dist/*.exe | ForEach-Object { $_.FullName }
-          if (Test-Path .github/release-notes.md) {
-            gh release create "${{ github.ref_name }}" @files --title "${{ github.ref_name }}" --notes-file .github/release-notes.md
+          gh release view "$env:TAG" *> $null
+          if ($LASTEXITCODE -eq 0) {
+            # Release already exists (e.g. created on the Releases page): just attach the exes.
+            gh release upload "$env:TAG" @files --clobber
           } else {
-            gh release create "${{ github.ref_name }}" @files --title "${{ github.ref_name }}" --generate-notes
+            # Creates the tag on this commit if it doesn't exist yet.
+            gh release create "$env:TAG" @files --target "${{ github.sha }}" --title "$env:TAG" --notes-file .github/release-notes.md
           }
+          exit $LASTEXITCODE
