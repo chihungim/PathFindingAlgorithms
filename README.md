@@ -2,7 +2,7 @@
 Pathfinding algorithms visualized with WinForms.
 
 # How to use?
-Download the latest release and run the .exe file (requires the .NET 10 Desktop Runtime),
+Download the `.exe` for your PC from the latest release and run it (no .NET install needed),
 or build it yourself with `dotnet run` on Windows.
 
 - **Left-click** the canvas to add a vertex. **Drag** a vertex to move it.
