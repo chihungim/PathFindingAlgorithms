@@ -1,59 +1,64 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
-using System.Numerics;
-using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
-using System.Xml;
-using PathFindingAlgorithms;
-using PathFindingAlgorithms.CustomControls;
 
 namespace PathFindingAlgorithms.CustomControls
 {
-    class GraphPanel : Panel, IAlgorithm
+    public class GraphPanel : Panel
     {
-        public VertexControlMenu VertexControlMenu;
-        private const Int64 Max = 255;
+        private const int MaxVertices = 255;
+
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public VertexControlMenu VertexControlMenu { get; }
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public IEnumerable<VertexLabel> Vertices => Controls.OfType<VertexLabel>();
+
+        private int _nextVertexId;
+
         public GraphPanel()
         {
-            Init();
-        }
-
-        void Init()
-        {
-            this.Paint += Graph_Paint; //draw event
-            this.Click += (sender, args) =>
-            {
-                var evt = args as MouseEventArgs;
-                if (evt.Button == MouseButtons.Left) AddVertexLabel(evt.Location);
-            };
+            DoubleBuffered = true;
             BackgroundImageLayout = ImageLayout.Stretch;
             BorderStyle = BorderStyle.FixedSingle;
             VertexControlMenu = new VertexControlMenu(this);
+
+            Paint += Graph_Paint;
+            MouseClick += (sender, args) =>
+            {
+                if (args.Button == MouseButtons.Left) AddVertexLabel(args.Location);
+            };
         }
 
-        
         #region Draw Edge
-        public void Graph_Paint(Object sender, PaintEventArgs e)
+        private void Graph_Paint(object sender, PaintEventArgs e)
         {
-            using var g = e.Graphics;
+            // e.Graphics belongs to the paint event; don't dispose it.
+            var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            var greenPen = new Pen(Color.ForestGreen);
-                               
-            foreach (Label from in Controls)
+            using var greenPen = new Pen(Color.ForestGreen);
+
+            var drawn = new HashSet<(VertexLabel, VertexLabel)>();
+            foreach (var from in Vertices)
             {
-                var dist = from.Tag as Dictionary<VertexLabel, int>;
-                int x1 = from.Location.X + VertexLabel.DefaultVertexSize.Width/2, y1 = from.Location.Y + VertexLabel.DefaultVertexSize.Height / 2;
-                foreach (var to in ((Dictionary<VertexLabel,int>)@from.Tag).Keys)
+                foreach (var (to, weight) in from.Edges)
                 {
-                    int x2 = to.Location.X + VertexLabel.DefaultVertexSize.Width / 2, y2 = to.Location.Y + VertexLabel.DefaultVertexSize.Height / 2;
-                    g.DrawLine(greenPen, x1, y1, x2, y2);
-                    var s = g.MeasureString(dist[to] + "", Font);
-                    g.DrawString(dist[to]+"", Font,Brushes.DeepPink ,((x1+x2)/2) - s.Width/2, ((y1+y2)/2) - s.Height/2);
+                    // Undirected: each edge is stored on both ends, draw it once.
+                    if (drawn.Contains((to, from))) continue;
+                    drawn.Add((from, to));
+
+                    PointF p1 = from.Center, p2 = to.Center;
+                    g.DrawLine(greenPen, p1, p2);
+                    var text = weight.ToString();
+                    var s = g.MeasureString(text, Font);
+                    g.DrawString(text, Font, Brushes.DeepPink,
+                        (p1.X + p2.X) / 2 - s.Width / 2, (p1.Y + p2.Y) / 2 - s.Height / 2);
                 }
             }
         }
@@ -62,114 +67,128 @@ namespace PathFindingAlgorithms.CustomControls
         #region VertexControl
         public void RemoveAllVertex()
         {
+            var vertices = Vertices.ToList();
             Controls.Clear();
+            foreach (var v in vertices) v.Dispose();
+            _nextVertexId = 0;
+            VertexControlMenu.ResetSelection();
             Invalidate();
         }
 
-        public Label AddVertexLabel(Point position)
+        public VertexLabel AddVertexLabel(Point position)
         {
-            if (Controls.Count == Max)
+            if (Controls.Count >= MaxVertices)
             {
-                Debug.Print("Cannot Add More then 255 Nodes");
+                Debug.Print($"Cannot add more than {MaxVertices} nodes");
                 return null;
             }
-            var vertex = new VertexLabel(position, Controls.Count + "");
-            vertex.ContextMenuStrip = VertexControlMenu;
 
-
+            var vertex = new VertexLabel(position, (_nextVertexId++).ToString())
+            {
+                ContextMenuStrip = VertexControlMenu
+            };
             Controls.Add(vertex);
             return vertex;
         }
 
         public void RemoveVertexLabel(VertexLabel vertexLabel)
         {
-            //Find the connection and remove
-            foreach(VertexLabel from in Controls)
-            {
-                var toList = from.Tag as Dictionary<VertexLabel, int>;
-                if (toList.ContainsKey(vertexLabel))
-                    toList.Remove(vertexLabel);
-            }
+            foreach (var from in Vertices)
+                from.Edges.Remove(vertexLabel);
 
             Controls.Remove(vertexLabel);
+            // Called from the vertex's own context menu; dispose after the menu has finished closing.
+            BeginInvoke(new Action(vertexLabel.Dispose));
             Invalidate();
+        }
+
+        /// <summary>Paints every vertex in its default / start / end colour.</summary>
+        public void ResetVertexColors()
+        {
+            foreach (var v in Vertices)
+            {
+                v.BackColor = v == VertexControlMenu.Start ? VertexLabel.StartVertexColor
+                    : v == VertexControlMenu.End ? VertexLabel.EndVertexColor
+                    : VertexLabel.DefaultVertexColor;
+            }
         }
         #endregion
     }
-}
 
-
-class VertexControlMenu : ContextMenuStrip
-{
-    private ToolStripMenuItem _ctrlRemove ,_ctrlConnect,_ctrlToStart,_ctrlToEnd;
-
-    public VertexLabel Start, End;
-    private VertexLabel _target1, _target2;
-    private readonly GraphPanel _graphPanel;
-
-    public VertexControlMenu(GraphPanel graphPanel)
+    public class VertexControlMenu : ContextMenuStrip
     {
-        this._graphPanel = graphPanel;
-        InitItems();
-    }
+        private readonly ToolStripMenuItem _ctrlConnect;
+        private readonly GraphPanel _graphPanel;
+        private VertexLabel _connectFrom;
 
-    private void InitItems()
-    {
-        Items.Add(_ctrlConnect = new ToolStripMenuItem("From", null, (sender, args) =>
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public VertexLabel Start { get; private set; }
+
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public VertexLabel End { get; private set; }
+
+        public VertexControlMenu(GraphPanel graphPanel)
         {
-            if (_target1 == null)
+            _graphPanel = graphPanel;
+
+            Items.Add(_ctrlConnect = new ToolStripMenuItem("From", null, (sender, args) => Connect(SourceControl as VertexLabel)));
+            Items.Add(new ToolStripMenuItem("start", null, (sender, args) =>
             {
-                _target1 = (VertexLabel)SourceControl;
+                Start = SourceControl as VertexLabel;
+                _graphPanel.ResetVertexColors();
+            }));
+            Items.Add(new ToolStripMenuItem("dest", null, (sender, args) =>
+            {
+                End = SourceControl as VertexLabel;
+                _graphPanel.ResetVertexColors();
+            }));
+            Items.Add(new ToolStripMenuItem("Remove", null, (sender, args) => Remove(SourceControl as VertexLabel)));
+        }
+
+        private void Connect(VertexLabel vertex)
+        {
+            if (vertex == null) return;
+
+            if (_connectFrom == null)
+            {
+                _connectFrom = vertex;
                 _ctrlConnect.Text = @"To";
+                return;
             }
-            else if (_target2 == null)
-            {
-                _target2 = (VertexLabel)SourceControl;
-                var graph = _target2.Parent as GraphPanel;
-                if (_target1 == _target2)
-                {
-                    _target2 = null;
-                    return;
-                }
 
-                _ctrlConnect.Text = @"From";
-                _target1.CreateEdge(_target2);
-                _target2.CreateEdge(_target1);
-                _target1 = null;
-                _target2 = null;
-                graph.Invalidate();
-            }
-        }));
-        Items.Add(_ctrlToStart =
-            new ToolStripMenuItem("start", null, (sender, args) => Start = SourceControl as VertexLabel));
-        Items.Add(_ctrlToEnd =
-            new ToolStripMenuItem("dest", null, (sender, args) =>  End = SourceControl as VertexLabel));
+            if (_connectFrom == vertex) return; // no self loops; keep waiting for "To"
 
-        Items.Add(_ctrlRemove = new ToolStripMenuItem("Remove", null, (sender, args) =>
+            _connectFrom.CreateEdge(vertex);
+            vertex.CreateEdge(_connectFrom);
+            _connectFrom = null;
+            _ctrlConnect.Text = @"From";
+            _graphPanel.Invalidate();
+        }
+
+        private void Remove(VertexLabel vertex)
         {
-            var vertex = SourceControl as VertexLabel;
+            if (vertex == null) return;
 
-
-            if (vertex == _target1)
+            if (vertex == _connectFrom)
             {
-                _target1 = null;
+                _connectFrom = null;
                 _ctrlConnect.Text = @"From";
             }
+            if (vertex == Start) Start = null;
+            if (vertex == End) End = null;
 
-            if (vertex == Start)
-            {
-                Start = null;
-                _ctrlConnect.Text = @"From";
-            }
-
-            if (vertex == End)
-            {
-                End = null;
-                _ctrlConnect.Text = @"From";
-            }
             _graphPanel.RemoveVertexLabel(vertex);
-        }));
+        }
+
+        /// <summary>Forget start / dest / pending connection (used when the graph is cleared).</summary>
+        public void ResetSelection()
+        {
+            Start = null;
+            End = null;
+            _connectFrom = null;
+            _ctrlConnect.Text = @"From";
+        }
     }
 }
-
-
