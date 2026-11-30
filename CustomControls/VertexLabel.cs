@@ -15,6 +15,9 @@ namespace PathFindingAlgorithms.CustomControls
         public static readonly Color StartVertexColor = Color.DodgerBlue;
         public static readonly Color EndVertexColor = Color.OrangeRed;
         public static readonly Color PathVertexColor = Color.DarkMagenta;
+        public static readonly Color FrontierVertexColor = Color.Gold;
+        public static readonly Color CurrentVertexColor = Color.DarkOrange;
+        public static readonly Color VisitedVertexColor = Color.LightSteelBlue;
         public int Radius = 30;
 
         [Browsable(false)]
@@ -82,8 +85,22 @@ namespace PathFindingAlgorithms.CustomControls
                 return;
             }
 
-            // Rounded up so the A* heuristic (straight-line distance, rounded down) stays admissible.
-            Edges.Add(vertex, (int)Math.Ceiling(PathFinder.Distance(Center, vertex.Center)));
+            Edges.Add(vertex, WeightTo(vertex));
         }
+
+        /// <summary>Recalculates the weight of every edge touching this vertex (after it was moved).</summary>
+        public void UpdateEdgeWeights()
+        {
+            foreach (var neighbor in new List<VertexLabel>(Edges.Keys))
+            {
+                var w = WeightTo(neighbor);
+                Edges[neighbor] = w;
+                neighbor.Edges[this] = w;
+            }
+        }
+
+        // Rounded up so the A* heuristic (straight-line distance, rounded down) stays admissible.
+        private int WeightTo(VertexLabel vertex) =>
+            (int)Math.Ceiling(PathFinder.Distance(Center, vertex.Center));
     }
 }
