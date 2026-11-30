@@ -5,13 +5,18 @@ Pathfinding algorithms visualized with WinForms.
 Download the latest release and run the .exe file (requires the .NET 10 Desktop Runtime),
 or build it yourself with `dotnet run` on Windows.
 
-- **Left-click** the canvas to add a vertex.
-- **Right-click** a vertex for its menu:
-  - `From` → `To`: connect two vertices (edge weight = distance between them in pixels).
-  - `start` / `dest`: choose the start (blue) and destination (red) vertex.
-  - `Remove`: delete the vertex and its edges.
-- Pick an algorithm from the drop-down and press **FindPath**. The path is shown in purple.
-- **Load BG** puts an image (e.g. a map) behind the graph; **Reset** clears everything.
+- **Left-click** the canvas to add a vertex. **Drag** a vertex to move it.
+- **Right-drag** from one vertex to another to connect them (edge weight = distance in pixels).
+- **Right-click** a vertex to set it as the **start** (blue) or **destination** (red), or remove it.
+- Pick an algorithm, then:
+  - **Run** animates the search (adjust **Speed**), **Step** shows one step at a time,
+    **Finish** jumps to the result, **Clear** removes the result.
+  - Each step is explained in the status bar, and the value the algorithm keeps for each
+    vertex (edges from start / distance `d` / `f = g + h`) is drawn above it.
+  - Colours: yellow = in the queue, orange = being visited, grey-blue = visited, purple = final path.
+    Orange edges show how the search reached each vertex.
+- The panel on the right explains the selected algorithm and shows progress.
+- **Load BG** puts an image (e.g. a map) behind the graph; **Reset all** clears everything.
 
 # Used Algorithms
 
