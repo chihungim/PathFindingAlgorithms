@@ -1,0 +1,10 @@
+## Build output
+[Bb]in/
+[Oo]bj/
+
+## IDE / user files
+.vs/
+*.user
+*.suo
+.idea/**/workspace.xml
+.idea/**/shelf/
